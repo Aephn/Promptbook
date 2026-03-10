@@ -1,0 +1,133 @@
+{
+  "name": "promptbook",
+  "displayName": "PromptBook",
+  "description": "Store, manage, and autofill AI prompt templates directly into your chat.",
+  "version": "0.0.1",
+  "publisher": "promptbook",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "promptbook",
+          "title": "PromptBook",
+          "icon": "images/promptbook.svg"
+        }
+      ]
+    },
+    "views": {
+      "promptbook": [
+        {
+          "id": "promptbook.promptsView",
+          "name": "Prompts",
+          "icon": "images/promptbook.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "promptbook.addPrompt",
+        "title": "Add Prompt",
+        "icon": "$(add)",
+        "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.copyPrompt",
+        "title": "Copy Prompt to Clipboard",
+        "icon": "$(clippy)",
+        "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.usePrompt",
+        "title": "Send to New Chat",
+        "icon": "$(comment-discussion)",
+        "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.editPrompt",
+        "title": "Edit Prompt",
+        "icon": "$(edit)",
+        "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.deletePrompt",
+        "title": "Delete Prompt",
+        "icon": "$(trash)",
+        "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.refreshPrompts",
+        "title": "Refresh",
+        "icon": "$(refresh)",
+        "category": "PromptBook"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "promptbook.addPrompt",
+          "when": "view == promptbook.promptsView",
+          "group": "navigation"
+        },
+        {
+          "command": "promptbook.refreshPrompts",
+          "when": "view == promptbook.promptsView",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "promptbook.copyPrompt",
+          "when": "view == promptbook.promptsView && viewItem == prompt",
+          "group": "inline@1"
+        },
+        {
+          "command": "promptbook.usePrompt",
+          "when": "view == promptbook.promptsView && viewItem == prompt",
+          "group": "inline@2"
+        },
+        {
+          "command": "promptbook.editPrompt",
+          "when": "view == promptbook.promptsView && viewItem == prompt",
+          "group": "inline@3"
+        },
+        {
+          "command": "promptbook.deletePrompt",
+          "when": "view == promptbook.promptsView && viewItem == prompt",
+          "group": "inline@4"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "promptbook.addPrompt",
+        "key": "ctrl+shift+alt+a",
+        "mac": "cmd+shift+alt+a"
+      },
+      {
+        "command": "promptbook.usePrompt",
+        "key": "ctrl+shift+alt+u",
+        "mac": "cmd+shift+alt+u"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  }
+}
