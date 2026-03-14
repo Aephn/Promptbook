@@ -1,17 +1,30 @@
+// Module that implements the functionality for the UI elements of the VSCode extension.
+// UI elements/commands are defined in package.json.
+
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PromptProvider, PromptItem } from './promptProvider';
-import { addPrompt, updatePrompt, deletePrompt, generateId, loadPrompts } from './promptStorage';
+import { addPrompt, updatePrompt, deletePrompt, generateId, loadPrompts, savePrompts } from './promptStorage';
 import { Prompt } from './types';
+import { MAX_NAME_LENGTH, MAX_IMPORT_FILE_BYTES, MAX_TEXT_LENGTH } from './constants';
 
 interface PromptQuickPickItem extends vscode.QuickPickItem {
   prompt: Prompt;
 }
 
+function isValidPrompt(p: unknown): p is Prompt {
+  return (
+    typeof p === 'object' && p !== null &&
+    typeof (p as Prompt).id === 'string' && (p as Prompt).id.length > 0 &&
+    typeof (p as Prompt).name === 'string' && (p as Prompt).name.length > 0 && (p as Prompt).name.length <= MAX_NAME_LENGTH &&
+    typeof (p as Prompt).text === 'string' && (p as Prompt).text.length <= MAX_TEXT_LENGTH
+  );
+}
+
 // Tracks temp-file documents opened for multi-line prompt editing.
-// Maps the stable file URI string → resolve callback.
+// Maps the stable file URI string -> resolve callback.
 const pendingEdits = new Map<string, (text: string | undefined) => void>();
 
 export function activate(context: vscode.ExtensionContext) {
@@ -125,6 +138,102 @@ export function activate(context: vscode.ExtensionContext) {
     })
   );
 
+  // --- Export Prompts ---
+  context.subscriptions.push(
+    vscode.commands.registerCommand('promptbook.exportPrompts', async () => {
+      const prompts = loadPrompts();
+      if (prompts.length === 0) {
+        vscode.window.showWarningMessage('PromptBook: No prompts to export.');
+        return;
+      }
+
+      const uri = await vscode.window.showSaveDialog({
+        title: 'Export PromptBook prompts',
+        defaultUri: vscode.Uri.file(path.join(os.homedir(), 'promptbook-export.json')),
+        filters: { 'JSON': ['json'] },
+      });
+      if (!uri) { return; }
+
+      fs.writeFileSync(uri.fsPath, JSON.stringify(prompts, null, 2), 'utf-8');
+      vscode.window.showInformationMessage(
+        `PromptBook: ${prompts.length} prompt${prompts.length !== 1 ? 's' : ''} exported to ${path.basename(uri.fsPath)}.`
+      );
+    })
+  );
+
+  // --- Import Prompts ---
+  context.subscriptions.push(
+    vscode.commands.registerCommand('promptbook.importPrompts', async () => {
+      const uris = await vscode.window.showOpenDialog({
+        title: 'Import PromptBook prompts',
+        canSelectMany: false,
+        filters: { 'JSON': ['json'] },
+        openLabel: 'Import',
+      });
+      if (!uris || uris.length === 0) { return; }
+
+      let imported: Prompt[];
+      try {
+        const stat = fs.statSync(uris[0].fsPath);
+        if (stat.size > MAX_IMPORT_FILE_BYTES) {
+          vscode.window.showErrorMessage('PromptBook: Import file is too large (max 5 MB).');
+          return;
+        }
+        const raw = fs.readFileSync(uris[0].fsPath, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || !parsed.every(isValidPrompt)) {
+          throw new Error('Invalid format');
+        }
+        imported = parsed as Prompt[];
+      } catch {
+        vscode.window.showErrorMessage(
+          'PromptBook: Could not read the file. Make sure it is a valid PromptBook export.'
+        );
+        return;
+      }
+
+      const existing = loadPrompts();
+      const choice = existing.length > 0
+        ? await vscode.window.showQuickPick(
+          [
+            { label: '$(add) Merge', description: 'Add imported prompts alongside your existing ones', value: 'merge' },
+            { label: '$(replace-all) Replace', description: 'Delete all existing prompts and import these instead', value: 'replace' },
+          ],
+          { title: `PromptBook: Found ${imported.length} prompt${imported.length !== 1 ? 's' : ''} — how should they be imported?` }
+        )
+        : { value: 'replace' };
+
+      if (!choice) { return; }
+
+      if (choice.value === 'replace') {
+        // Re-generate IDs to avoid stale duplicates.
+        savePrompts(imported.map(p => ({ ...p, id: generateId() })));
+      } else {
+        // Merge: import all, skipping prompts whose name already exists.
+        const existingNames = new Set(existing.map(p => p.name.toLowerCase()));
+        let skipped = 0;
+        for (const p of imported) {
+          if (existingNames.has(p.name.toLowerCase())) {
+            skipped++;
+          } else {
+            addPrompt({ ...p, id: generateId() });
+          }
+        }
+        if (skipped > 0) {
+          vscode.window.showWarningMessage(
+            `PromptBook: ${skipped} prompt${skipped !== 1 ? 's were' : ' was'} skipped because a prompt with the same name already exists.`
+          );
+        }
+      }
+
+      provider.refresh();
+      const added = choice.value === 'replace' ? imported.length : imported.length;
+      vscode.window.showInformationMessage(
+        `PromptBook: Import complete — ${added} prompt${added !== 1 ? 's' : ''} loaded.`
+      );
+    })
+  );
+
   // --- Refresh ---
   context.subscriptions.push(
     vscode.commands.registerCommand('promptbook.refreshPrompts', () => {
@@ -142,7 +251,10 @@ export function activate(context: vscode.ExtensionContext) {
         const text = stripHeader(doc.getText());
         // Close the editor tab, then delete the temp file.
         vscode.commands.executeCommand('workbench.action.closeActiveEditor').then(() => {
-          try { fs.unlinkSync(doc.uri.fsPath); } catch { /* best-effort cleanup */ }
+          try {
+            fs.unlinkSync(doc.uri.fsPath);
+            fs.rmdirSync(path.dirname(doc.uri.fsPath));
+          } catch { /* best-effort cleanup */ }
         });
         resolve(text);
       }
@@ -156,7 +268,10 @@ export function activate(context: vscode.ExtensionContext) {
       const resolve = pendingEdits.get(key);
       if (resolve) {
         pendingEdits.delete(key);
-        try { fs.unlinkSync(doc.uri.fsPath); } catch { /* best-effort cleanup */ }
+        try {
+          fs.unlinkSync(doc.uri.fsPath);
+          fs.rmdirSync(path.dirname(doc.uri.fsPath));
+        } catch { /* best-effort cleanup */ }
         resolve(undefined);
       }
     })
@@ -164,10 +279,11 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 const EDITOR_HEADER =
-  `<!-- PromptBook: Write your prompt in this file.\n` +
-  `     Save (Cmd+S on Mac, Ctrl+S on Windows/Linux) to confirm and store it.\n` +
-  `     Close this tab WITHOUT saving to cancel.\n` +
-  `     This comment block will be stripped automatically. -->\n\n`;
+  `<!-- PromptBook: Write your prompt in this file.                           -->\n` +
+  `<!-- Save (Cmd+S on Mac, Ctrl+S on Windows/Linux) to confirm and store it. -->\n` +
+  `<!-- Close this tab WITHOUT saving to cancel.                              -->\n` +
+  `<!-- This comment block will be stripped automatically.                    -->\n` +
+  `\n`;
 
 /**
  * Opens a real temp file for multi-line prompt authoring.
@@ -179,7 +295,10 @@ const EDITOR_HEADER =
  */
 async function openMultiLineEditor(initialText: string): Promise<string | undefined> {
   const content = EDITOR_HEADER + initialText;
-  const tmpPath = path.join(os.tmpdir(), `promptbook-${Date.now()}.md`);
+  // mkdtempSync creates a directory with a random suffix, giving us an
+  // unpredictable, private path that cannot be pre-created by another process.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'promptbook-'));
+  const tmpPath = path.join(tmpDir, 'prompt.md');
   fs.writeFileSync(tmpPath, content, 'utf-8');
 
   const uri = vscode.Uri.file(tmpPath);
@@ -197,8 +316,8 @@ async function openMultiLineEditor(initialText: string): Promise<string | undefi
 
 /** Strips the injected instruction header from saved content. */
 function stripHeader(raw: string): string {
-  // Remove the HTML comment block and any blank lines that follow it.
-  return raw.replace(/^<!--[\s\S]*?-->\n*/, '').trimEnd();
+  // Remove every leading <!-- ... --> line, then any blank lines after them.
+  return raw.replace(/^(<!--.*?-->\n)+\n*/, '').trimEnd();
 }
 
 /**
@@ -265,4 +384,4 @@ async function autofillNewChat(promptText: string): Promise<void> {
   );
 }
 
-export function deactivate() {}
+export function deactivate() { }

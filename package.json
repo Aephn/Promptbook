@@ -2,8 +2,12 @@
   "name": "promptbook",
   "displayName": "PromptBook",
   "description": "Store, manage, and autofill AI prompt templates directly into your chat.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "promptbook",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aephn/Promptbook.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -18,7 +22,7 @@
         {
           "id": "promptbook",
           "title": "PromptBook",
-          "icon": "images/promptbook.svg"
+          "icon": "images/promptbook.png"
         }
       ]
     },
@@ -27,7 +31,7 @@
         {
           "id": "promptbook.promptsView",
           "name": "Prompts",
-          "icon": "images/promptbook.svg"
+          "icon": "images/promptbook.png"
         }
       ]
     },
@@ -67,6 +71,18 @@
         "title": "Refresh",
         "icon": "$(refresh)",
         "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.exportPrompts",
+        "title": "Export Prompts",
+        "icon": "$(export)",
+        "category": "PromptBook"
+      },
+      {
+        "command": "promptbook.importPrompts",
+        "title": "Import Prompts",
+        "icon": "$(import)",
+        "category": "PromptBook"
       }
     ],
     "menus": {
@@ -74,12 +90,22 @@
         {
           "command": "promptbook.addPrompt",
           "when": "view == promptbook.promptsView",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "promptbook.importPrompts",
+          "when": "view == promptbook.promptsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "promptbook.exportPrompts",
+          "when": "view == promptbook.promptsView",
+          "group": "navigation@3"
         },
         {
           "command": "promptbook.refreshPrompts",
           "when": "view == promptbook.promptsView",
-          "group": "navigation"
+          "group": "navigation@4"
         }
       ],
       "view/item/context": [
